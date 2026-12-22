@@ -125,12 +125,13 @@ BRIEF: ${JSON.stringify(brief)}
 BRIDGE: ${JSON.stringify(bridge)}
 Beats in order: HOOK, BIBLICAL PROBLEM, WHAT HAPPENED, BIBLICAL SOLUTION, UNDERLYING PRINCIPLE, MODERN PROBLEM, MODERN SOLUTION, QUESTION. One or two scenes per beat.
 The hook must open with a concrete, surprising line. Use at least one stat from the bridge and cite its source name in the graphic.
-Graphic types allowed: diagram, timeline, map, split_screen, stat_card, text_animation, visual_metaphor, none. Use the split_screen THEN/NOW table once. Alternate cinematic historical scenes and modern documentary visuals.
+Graphic types allowed: diagram, timeline, map, split_screen, stat_card, text_animation, visual_metaphor, none. Use the split_screen THEN/NOW table once. Alternate cinematic historical scenes and modern documentary visuals. For any on-screen sentence or stat, use stat_card or text_animation with content of 8 words or fewer.
+Each scene also gets "pose": exactly one of idle, talk, point, wave, think, celebrate, shrug, sad, for the stick-figure video. Choose by the scene's emotional job: HOOK and explainer narration use talk; BIBLICAL PROBLEM, loss or failure use sad; QUESTION uses think; naming a source or statistic uses point; a greeting or introduction uses wave; resolution or the modern solution working uses celebrate; open debate or uncertainty uses shrug; a silent beat uses idle. Never invent other pose names.
 For each scene write two separate production prompts. Do NOT ask the video model to render text or diagrams.
 flow_prompt: one rich cinematic paragraph for Google Flow, 9:16, 8s clip, subject, action, lighting, lens, mood.
 seedance_prompt: "Subject: / Action: / Camera: / Style: / Duration: / Aspect: 9:16".
 Return ONLY this JSON shape:
-{"title":"","hook":"","scenes":[{"n":1,"beat":"HOOK","seconds":5,"voice":"","visual":"","graphic":{"type":"","content":""},"camera":"","sound":""}],"closing_question":"","prompts":[{"n":1,"flow_prompt":"","seedance_prompt":""}],"voiceover":"","social":{"youtube":{"title":"","description":""},"tiktok":{"caption":"","hashtags":[""]},"instagram":{"caption":"","hashtags":[""]}}}`,
+{"title":"","hook":"","scenes":[{"n":1,"beat":"HOOK","seconds":5,"voice":"","visual":"","graphic":{"type":"","content":""},"camera":"","sound":"","pose":""}],"closing_question":"","prompts":[{"n":1,"flow_prompt":"","seedance_prompt":""}],"voiceover":"","social":{"youtube":{"title":"","description":""},"tiktok":{"caption":"","hashtags":[""]},"instagram":{"caption":"","hashtags":[""]}}}`,
     { maxOutputTokens: 6500 }
   ),
 };
