@@ -12,8 +12,11 @@ If pose is missing or invalid, a keyword rule picks one from beat and voice.
 import re
 
 from stick_renderer import POSE_NAMES
+from style import PALETTES, pick_setting, pick_style
 
 DEFAULT_SECONDS = 4.0
+STYLE_CHOICES = ["auto", "bible", "modern", "plain"]
+LAYOUT_CHOICES = ["comic", "fullbleed"]
 # Types from the story prompt in api/generate.js that carry on-screen text.
 BANNER_TYPES = {"stat_card", "text_animation"}
 
@@ -74,23 +77,39 @@ def pick_banner(graphic):
     return content[:70] or None
 
 
-def build_plan(story):
+def build_plan(story, style="auto", layout="comic"):
+    """style: auto | bible | modern | plain. layout: comic | fullbleed.
+
+    With style="auto" each scene's beat picks its style (modern beats get the
+    vector look, everything else the Bible-era look). The setting (background)
+    comes from the scene's visual description, falling back to the voice line.
+    """
     scenes_in = story.get("scenes") if isinstance(story, dict) else None
     if not scenes_in:
         raise ValueError("Story JSON has no 'scenes' list. Expected the story-stage output.")
+    if style not in STYLE_CHOICES:
+        raise ValueError(f"style must be one of {STYLE_CHOICES}, got {style!r}")
+    if layout not in LAYOUT_CHOICES:
+        raise ValueError(f"layout must be one of {LAYOUT_CHOICES}, got {layout!r}")
 
     scenes = []
     for sc in scenes_in:
         voice = str(sc.get("voice") or sc.get("beat") or "").strip()
+        visual = str(sc.get("visual") or "").strip()
         explicit = str(sc.get("pose", "")).strip().lower()
         pose = pick_pose(sc)
+        scene_style = pick_style(sc.get("beat", ""), default="bible") if style == "auto" else style
+        setting = pick_setting(f"{visual} {voice}")
         scenes.append({
             "n": sc.get("n"),
             "duration": _seconds(sc.get("seconds")),
             "camera": pick_camera(sc.get("camera")),
-            "characters": [{"pose": pose, "x": 0.5}],
+            "characters": [{"pose": pose, "x": 0.5, "robe": 0}],
             "caption": voice,
             "banner": pick_banner(sc.get("graphic")),
             "pose_source": "story" if explicit in POSE_NAMES else "keyword",
+            "style": scene_style,
+            "setting": setting,
+            "layout": layout,
         })
     return {"title": story.get("title", ""), "scenes": scenes}
