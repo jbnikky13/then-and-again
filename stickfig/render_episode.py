@@ -27,8 +27,8 @@ from stick_renderer import StickRenderer
 from tts import build_track, make_scene_audio, scene_duration
 
 
-def _render_video(scenes, out_path, width, height, fps, preview=None, preview_at=1.0):
-    renderer = StickRenderer(width=width, height=height, fps=fps)
+def _render_video(scenes, out_path, width, height, fps, preview=None, preview_at=1.0, layout="comic"):
+    renderer = StickRenderer(width=width, height=height, fps=fps, layout=layout)
     cmd = [
         "ffmpeg", "-y", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -73,10 +73,10 @@ def _mux(video, audio, out_path):
 
 def render(story_path, out_path, width=1080, height=1920, fps=30, tts="none",
            voice_id=None, edge_voice=None, files_dir=None, work_dir=None,
-           preview=None, preview_at=1.0):
+           preview=None, preview_at=1.0, style="auto", layout="comic"):
     with open(story_path, encoding="utf-8") as f:
         story = json.load(f)
-    plan = build_plan(story)
+    plan = build_plan(story, style=style, layout=layout)
     scenes = plan["scenes"]
 
     work = Path(work_dir or Path(out_path).with_suffix("").as_posix() + "_work")
@@ -87,7 +87,7 @@ def render(story_path, out_path, width=1080, height=1920, fps=30, tts="none",
 
     video_only = work / "video_only.mp4"
     work.mkdir(parents=True, exist_ok=True)
-    total = _render_video(scenes, video_only, width, height, fps, preview, preview_at)
+    total = _render_video(scenes, video_only, width, height, fps, preview, preview_at, layout=layout)
 
     track = work / "voice_track.wav"
     build_track(scenes, clips, track)
@@ -114,11 +114,16 @@ def main():
     ap.add_argument("--work-dir", default=None, help="where clips and intermediates go")
     ap.add_argument("--preview", help="save one frame to this PNG")
     ap.add_argument("--preview-at", type=float, default=1.0, help="seconds into the episode")
+    ap.add_argument("--style", choices=["auto", "bible", "modern", "plain"], default="auto",
+                    help="auto picks per scene from the beat; plain = original cream/ink look")
+    ap.add_argument("--layout", choices=["comic", "fullbleed"], default="comic",
+                    help="comic = panel with gutter and speech bubble; fullbleed = full frame with caption box")
     args = ap.parse_args()
     render(args.story, args.out, args.width, args.height, args.fps,
            tts=args.tts, voice_id=args.voice_id, edge_voice=args.edge_voice,
            files_dir=args.files_dir, work_dir=args.work_dir,
-           preview=args.preview, preview_at=args.preview_at)
+           preview=args.preview, preview_at=args.preview_at,
+           style=args.style, layout=args.layout)
 
 
 if __name__ == "__main__":

@@ -1,18 +1,19 @@
-"""Stick-figure renderer for the then-and-again pipeline.
+"""Renderer for the then-and-again stick-figure pipeline.
 
-Each character is a real skeleton: head, neck, torso, two arms and two legs,
-drawn as joints that move between poses. Frames are drawn with Pillow and
-streamed to ffmpeg by render_episode.py.
+Each character is a skeleton (head, neck, torso, two arms, two legs) that moves
+between a small set of poses. In colour styles the torso is a robe, the arms
+are sleeves, and the head has hair. Backgrounds come from scenery.py.
 
-Angle convention (degrees, both arms and legs):
+Layouts:
+  comic      framed panel with a gutter and a speech bubble from the voice-over
+  fullbleed  full-frame scene with a caption box
+
+Angle convention (degrees, arms and legs):
   0   = straight down
   +   = swung outward (right side = screen right, left side = screen left)
-  90  = horizontal
-  180 = straight up
+  90  = horizontal, 180 = straight up
 
-Easing and camera moves are reimplemented from cartoon-studios'
-animation_engine.py. They are not imported, because that repo is not
-vendored in this project.
+Easing and camera moves are reimplemented from cartoon-studios' animation_engine.py.
 """
 
 import math
@@ -21,9 +22,8 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
-PAPER = (246, 242, 232)
-INK = (28, 28, 32)
-DOODLE = (205, 198, 184)
+from scenery import paint_base, paint_dynamic
+from style import PALETTES
 
 POSE_NAMES = ["idle", "talk", "point", "wave", "think", "celebrate", "shrug", "sad"]
 
@@ -146,7 +146,6 @@ def _think(t):
 def _celebrate(t):
     p = _idle(t)
     s = math.sin(t * 2 * math.pi * 1.6)
-    # arms held out and up, not straight up, so hands don't land on the head
     p.r_arm = 138 + 12 * s
     p.l_arm = 138 - 12 * s
     p.bob = -0.035 * abs(math.sin(t * 2 * math.pi * 1.6))
@@ -175,14 +174,8 @@ def _sad(t):
 
 
 POSE_FUNCS = {
-    "idle": _idle,
-    "talk": _talk,
-    "point": _point,
-    "wave": _wave,
-    "think": _think,
-    "celebrate": _celebrate,
-    "shrug": _shrug,
-    "sad": _sad,
+    "idle": _idle, "talk": _talk, "point": _point, "wave": _wave,
+    "think": _think, "celebrate": _celebrate, "shrug": _shrug, "sad": _sad,
 }
 
 
@@ -221,39 +214,48 @@ def camera_state(kind, t, duration):
 # ---------------------------------------------------------------- renderer
 
 class StickRenderer:
-    def __init__(self, width=1080, height=1920, fps=30, seed=7):
+    def __init__(self, width=1080, height=1920, fps=30, seed=7, layout="comic"):
         self.w, self.h, self.fps = width, height, fps
         self.seed = seed
-        self.unit = height * 0.062          # figure unit: body scale in pixels
+        self.layout = layout
+        self.unit = height * 0.072          # figure unit: body scale in pixels
         self.ground_y = height * 0.80
         self.font_banner = _font(int(width * 0.055), bold=True)
         self.font_caption = _font(int(width * 0.046))
-        self.base = self._make_base()
+        self.font_bubble = _font(int(width * 0.044))
+        self._cache = {}
+        self.plain_base = self._make_plain_base()
 
-    def _make_base(self):
-        img = Image.new("RGB", (self.w, self.h), PAPER)
+    def _make_plain_base(self):
+        pal = PALETTES["plain"]
+        img = Image.new("RGB", (self.w, self.h), pal["paper"])
         d = ImageDraw.Draw(img)
         rnd = random.Random(self.seed)
-        ground = [
-            (self.w * (0.04 + 0.92 * i / 40), self.ground_y + rnd.uniform(-2, 2))
-            for i in range(41)
-        ]
-        d.line(ground, fill=INK, width=5, joint="curve")
+        ground = [(self.w * (0.04 + 0.92 * i / 40), self.ground_y + rnd.uniform(-2, 2)) for i in range(41)]
+        d.line(ground, fill=pal["ink"], width=5, joint="curve")
         for _ in range(40):
             x = rnd.uniform(0, self.w)
             y = rnd.uniform(0, self.ground_y - self.unit * 3)
             if rnd.random() < 0.5:
                 dx, dy = rnd.uniform(-25, 25), rnd.uniform(-25, 25)
-                d.line([(x, y), (x + dx, y + dy)], fill=DOODLE, width=3)
+                d.line([(x, y), (x + dx, y + dy)], fill=(205, 198, 184), width=3)
             else:
                 r = rnd.uniform(4, 12)
-                d.ellipse([x - r, y - r, x + r, y + r], outline=DOODLE, width=3)
+                d.ellipse([x - r, y - r, x + r, y + r], outline=(205, 198, 184), width=3)
         return img
+
+    def _scene_base(self, setting, style):
+        key = (setting, style)
+        if key not in self._cache:
+            self._cache[key] = paint_base(setting, PALETTES[style], self.w, self.h, self.ground_y)
+        return self._cache[key]
 
     # --- figure
 
-    def _draw_figure(self, draw, x, pose, blink, frame_idx, seed):
+    def _draw_figure(self, draw, x, pose, blink, frame_idx, seed, pal, robe):
         H = self.unit
+        ink = pal["ink"]
+        coloured = pal.get("robes") is not None
         lw = max(5, int(H * 0.09))
         leg_len, torso, head_r, arm_len = 1.6 * H, 1.7 * H, 0.42 * H, 1.05 * H
 
@@ -265,6 +267,7 @@ class StickRenderer:
         hip = (x, self.ground_y - leg_len + bob_px)
         lean = math.radians(pose.lean)
         up = (math.sin(lean), -math.cos(lean))
+        perp = (math.cos(lean), math.sin(lean))
         neck = (hip[0] + up[0] * torso, hip[1] + up[1] * torso)
         head_ang = lean + math.radians(pose.head_tilt)
         head_c = (
@@ -283,24 +286,44 @@ class StickRenderer:
         r_foot = limb_end(hip, pose.r_leg, leg_len, +1)
         l_foot = limb_end(hip, pose.l_leg, leg_len, -1)
 
-        # legs, torso, arms
-        # fixed joint ids so each joint keeps its own wobble as it moves
-        for jid, origin, foot in ((10, hip, r_foot), (11, hip, l_foot)):
-            a, b = J(jid * 2, origin), J(jid * 2 + 1, foot)
-            draw.line([a, b], fill=INK, width=lw)
-            draw.ellipse([b[0] - lw * 0.6, b[1] - lw * 0.6,
-                          b[0] + lw * 0.6, b[1] + lw * 0.6], fill=INK)
-        draw.line([J(1, hip), J(2, neck)], fill=INK, width=lw)
-        for jid, hand in ((30, r_hand), (31, l_hand)):
-            a, b = J(jid * 2, shoulder), J(jid * 2 + 1, hand)
-            draw.line([a, b], fill=INK, width=lw)
-            draw.ellipse([b[0] - lw * 0.55, b[1] - lw * 0.55,
-                          b[0] + lw * 0.55, b[1] + lw * 0.55], fill=INK)
+        # legs (sandals in colour styles)
+        for jid, foot in ((10, r_foot), (11, l_foot)):
+            a, b = J(jid * 2, hip), J(jid * 2 + 1, foot)
+            draw.line([a, b], fill=ink, width=max(4, int(lw * 0.8)))
+            draw.ellipse([b[0] - lw * 0.6, b[1] - lw * 0.6, b[0] + lw * 0.6, b[1] + lw * 0.6], fill=ink)
+
+        if coloured:
+            robe_col = pal["robes"][robe % len(pal["robes"])]
+            # robe: wider at the hem, follows the lean
+            tl = (neck[0] - perp[0] * 0.30 * H, neck[1] - perp[1] * 0.30 * H)
+            tr = (neck[0] + perp[0] * 0.30 * H, neck[1] + perp[1] * 0.30 * H)
+            br = (hip[0] + perp[0] * 0.55 * H, hip[1] + perp[1] * 0.55 * H + 0.10 * H)
+            bl = (hip[0] - perp[0] * 0.55 * H, hip[1] - perp[1] * 0.55 * H + 0.10 * H)
+            robe = [J(40, tl), J(41, tr), J(42, br), J(43, bl)]
+            draw.polygon(robe, fill=robe_col)
+            draw.line(robe + [robe[0]], fill=ink, width=max(3, int(lw * 0.5)), joint="curve")
+            # sleeves
+            for jid, hand in ((30, r_hand), (31, l_hand)):
+                a, b = J(jid * 2, shoulder), J(jid * 2 + 1, hand)
+                draw.line([a, b], fill=robe_col, width=int(lw * 1.2))
+                draw.line([a, b], fill=ink, width=max(2, int(lw * 0.25)))
+                draw.ellipse([b[0] - lw * 0.55, b[1] - lw * 0.55, b[0] + lw * 0.55, b[1] + lw * 0.55],
+                             fill=pal["skin"], outline=ink, width=max(2, int(lw * 0.2)))
+        else:
+            draw.line([J(1, hip), J(2, neck)], fill=ink, width=lw)
+            for jid, hand in ((30, r_hand), (31, l_hand)):
+                a, b = J(jid * 2, shoulder), J(jid * 2 + 1, hand)
+                draw.line([a, b], fill=ink, width=lw)
+                draw.ellipse([b[0] - lw * 0.55, b[1] - lw * 0.55, b[0] + lw * 0.55, b[1] + lw * 0.55], fill=ink)
 
         # head
         hx, hy = J(3, head_c)
+        head_fill = pal["skin"] if coloured else pal["paper"]
         draw.ellipse([hx - head_r, hy - head_r, hx + head_r, hy + head_r],
-                     fill=PAPER, outline=INK, width=lw)
+                     fill=head_fill, outline=ink, width=max(3, int(lw * 0.8)))
+        if coloured:
+            draw.chord([hx - head_r * 1.05, hy - head_r * 1.05, hx + head_r * 1.05, hy + head_r * 0.7],
+                       start=180, end=360, fill=pal["hair"], outline=ink, width=max(2, int(lw * 0.3)))
 
         # face
         ex, ey = 0.38 * head_r, -0.12 * head_r
@@ -308,47 +331,48 @@ class StickRenderer:
         for sx in (-1, 1):
             cx, cy = hx + sx * ex, hy + ey
             if blink > 0.5:
-                draw.line([(cx - er, cy), (cx + er, cy)], fill=INK, width=3)
+                draw.line([(cx - er, cy), (cx + er, cy)], fill=ink, width=3)
             else:
-                draw.ellipse([cx - er, cy - er, cx + er, cy + er], fill=INK)
+                draw.ellipse([cx - er, cy - er, cx + er, cy + er], fill=ink)
         my = hy + 0.42 * head_r
         if pose.mouth > 0.05:
             mh = 0.08 * head_r + 0.28 * head_r * pose.mouth
-            draw.ellipse([hx - 0.22 * head_r, my - mh / 2,
-                          hx + 0.22 * head_r, my + mh / 2], fill=INK)
+            draw.ellipse([hx - 0.22 * head_r, my - mh / 2, hx + 0.22 * head_r, my + mh / 2], fill=ink)
         elif pose.frown > 0.5:
-            draw.arc([hx - 0.25 * head_r, my - 0.1 * head_r,
-                      hx + 0.25 * head_r, my + 0.2 * head_r],
-                     start=200, end=340, fill=INK, width=3)
+            draw.arc([hx - 0.25 * head_r, my - 0.1 * head_r, hx + 0.25 * head_r, my + 0.2 * head_r],
+                     start=200, end=340, fill=ink, width=3)
         else:
-            draw.line([(hx - 0.2 * head_r, my), (hx + 0.2 * head_r, my)],
-                      fill=INK, width=3)
+            draw.line([(hx - 0.2 * head_r, my), (hx + 0.2 * head_r, my)], fill=ink, width=3)
+        return (hx, hy - head_r)
 
-    def _draw_characters(self, img, scene, t, frame_idx):
+    def _draw_characters(self, img, scene, t, frame_idx, pal):
         draw = ImageDraw.Draw(img)
         blink = 1.0 if (t % 3.4) < 0.12 else 0.0
+        head_top = None
         for i, ch in enumerate(scene.get("characters", [])):
             pose = pose_at(ch.get("pose", "idle"), t)
             x = self.w * float(ch.get("x", 0.5))
-            self._draw_figure(draw, x, pose, blink, frame_idx,
-                              seed=self.seed + 101 * (i + 1))
+            head_top = self._draw_figure(draw, x, pose, blink, frame_idx,
+                                         seed=self.seed + 101 * (i + 1), pal=pal,
+                                         robe=int(ch.get("robe", 0)))
+        return head_top
 
-    # --- overlays (drawn after camera, so they are never cropped)
+    # --- overlays (drawn after the camera, so they are never cropped)
 
-    def _draw_banner(self, img, text):
+    def _draw_banner(self, img, text, pal, top):
         d = ImageDraw.Draw(img)
         font = self.font_banner
-        lines = _wrap(d, text.upper(), font, self.w * 0.86)[:2]
+        lines = _wrap(d, text.upper(), font, self.w * 0.80)[:2]
         lh = font.size * 1.25
         box_h = len(lines) * lh + 36
-        top = self.h * 0.05
-        d.rounded_rectangle([self.w * 0.07, top, self.w * 0.93, top + box_h],
-                            radius=20, fill=INK)
+        d.rounded_rectangle([self.w * 0.10, top, self.w * 0.90, top + box_h],
+                            radius=20, fill=pal["frame"] if pal.get("robes") else pal["ink"])
         for i, line in enumerate(lines):
             d.text((self.w / 2, top + 18 + i * lh + lh / 2), line,
-                   font=font, fill=PAPER, anchor="mm")
+                   font=font, fill=pal["banner_text"], anchor="mm")
+        return top + box_h
 
-    def _draw_caption(self, img, text, t, duration):
+    def _draw_caption(self, img, text, t, duration, pal):
         d = ImageDraw.Draw(img)
         font = self.font_caption
         words = text.split()
@@ -359,11 +383,55 @@ class StickRenderer:
         lh = font.size * 1.3
         box_h = len(lines) * lh + 40
         bottom = self.h * 0.95
+        fill = pal["paper"] if pal.get("robes") else (255, 255, 255)
         d.rounded_rectangle([self.w * 0.06, bottom - box_h, self.w * 0.94, bottom],
-                            radius=24, fill=(255, 255, 255), outline=INK, width=4)
+                            radius=24, fill=fill, outline=pal["ink"], width=4)
         for i, line in enumerate(lines):
             d.text((self.w / 2, bottom - box_h + 20 + i * lh + lh / 2), line,
-                   font=font, fill=INK, anchor="mm")
+                   font=font, fill=pal["ink"], anchor="mm")
+
+    def _draw_bubble(self, img, text, t, duration, pal, target, top):
+        """Comic speech bubble above the figure, tail pointing at the head."""
+        d = ImageDraw.Draw(img)
+        font = self.font_bubble
+        words = text.split()
+        if not words:
+            return
+        shown = min(len(words), max(1, math.ceil(len(words) * _clamp01(t / (duration * 0.8)))))
+        lines = _wrap(d, " ".join(words[:shown]), font, self.w * 0.70)[:4]
+        lh = font.size * 1.3
+        box_w = self.w * 0.76
+        box_h = len(lines) * lh + 36
+        tx, ty = target
+        bx0 = _between(tx - box_w / 2, self.w * 0.08, self.w * 0.92 - box_w)
+        # sit the bubble just above the head, but never above the banner
+        by1 = ty - self.unit * 0.9
+        by0 = by1 - box_h
+        if by0 < top:
+            by0 = top
+            by1 = top + box_h
+        # tail: short wedge from the bubble's bottom edge to the top of the head
+        tail_w = self.unit * 0.22
+        base_y = by1 - 2
+        d.polygon([(_between(tx - tail_w, bx0 + 30, bx0 + box_w - 30 - tail_w), base_y),
+                   (_between(tx + tail_w, bx0 + 30 + tail_w, bx0 + box_w - 30), base_y),
+                   (tx, ty - 6)], fill=(255, 255, 255), outline=pal["ink"], width=4)
+        d.rounded_rectangle([bx0, by0, bx0 + box_w, by1], radius=30,
+                            fill=(255, 255, 255), outline=pal["ink"], width=5)
+        for i, line in enumerate(lines):
+            d.text((bx0 + box_w / 2, by0 + 18 + i * lh + lh / 2), line, font=font,
+                   fill=pal["ink"], anchor="mm")
+
+    def _draw_comic_frame(self, img, pal):
+        """Gutter of paper colour around the panel, with an ink border."""
+        d = ImageDraw.Draw(img)
+        g = int(self.w * 0.03)
+        paper = pal["paper"]
+        d.rectangle([0, 0, self.w, g], fill=paper)
+        d.rectangle([0, self.h - g, self.w, self.h], fill=paper)
+        d.rectangle([0, 0, g, self.h], fill=paper)
+        d.rectangle([self.w - g, 0, self.w, self.h], fill=paper)
+        d.rectangle([g, g, self.w - g, self.h - g], outline=pal["ink"], width=max(8, int(self.w * 0.012)))
 
     # --- camera
 
@@ -380,12 +448,31 @@ class StickRenderer:
 
     def render_frame(self, scene, t, frame_idx):
         """scene: normalized dict from adapter.build_plan. t: seconds into the scene."""
-        img = self.base.copy()
-        self._draw_characters(img, scene, t, frame_idx)
+        style = scene.get("style", "plain")
+        pal = PALETTES[style]
+        setting = scene.get("setting")
+        layout = scene.get("layout", self.layout)
+
+        if setting and pal.get("robes") is not None:
+            img = self._scene_base(setting, style).copy()
+            img = paint_dynamic(img, setting, pal, self.w, self.h, self.ground_y, t, scene["duration"])
+        else:
+            img = self.plain_base.copy()
+
+        head_top = self._draw_characters(img, scene, t, frame_idx, pal)
         cam = camera_state(scene.get("camera"), t, scene["duration"])
         img = self._apply_camera(img, cam)
+
+        top = self.h * 0.05
+        if layout == "comic":
+            self._draw_comic_frame(img, pal)
+            top = self.h * 0.07
         if scene.get("banner"):
-            self._draw_banner(img, scene["banner"])
+            top = self._draw_banner(img, scene["banner"], pal, top)
         if scene.get("caption"):
-            self._draw_caption(img, scene["caption"], t, scene["duration"])
+            if layout == "comic" and head_top is not None:
+                self._draw_bubble(img, scene["caption"], t, scene["duration"], pal,
+                                  target=head_top, top=top + self.h * 0.02)
+            else:
+                self._draw_caption(img, scene["caption"], t, scene["duration"], pal)
         return img
