@@ -73,10 +73,10 @@ def _mux(video, audio, out_path):
 
 def render(story_path, out_path, width=1080, height=1920, fps=30, tts="none",
            voice_id=None, edge_voice=None, files_dir=None, work_dir=None,
-           preview=None, preview_at=1.0, style="auto", layout="comic"):
+           preview=None, preview_at=1.0, style="auto", layout="comic", figures="sprite"):
     with open(story_path, encoding="utf-8") as f:
         story = json.load(f)
-    plan = build_plan(story, style=style, layout=layout)
+    plan = build_plan(story, style=style, layout=layout, figures=figures)
     scenes = plan["scenes"]
 
     work = Path(work_dir or Path(out_path).with_suffix("").as_posix() + "_work")
@@ -116,6 +116,8 @@ def main():
     ap.add_argument("--preview-at", type=float, default=1.0, help="seconds into the episode")
     ap.add_argument("--style", choices=["auto", "bible", "modern", "plain"], default="auto",
                     help="auto picks per scene from the beat; plain = original cream/ink look")
+    ap.add_argument("--figures", choices=["sprite", "stick"], default="sprite",
+                    help="sprite = cut-out characters from cast/; stick = drawn stick figures")
     ap.add_argument("--layout", choices=["comic", "fullbleed"], default="comic",
                     help="comic = panel with gutter and speech bubble; fullbleed = full frame with caption box")
     args = ap.parse_args()
@@ -123,7 +125,7 @@ def main():
            tts=args.tts, voice_id=args.voice_id, edge_voice=args.edge_voice,
            files_dir=args.files_dir, work_dir=args.work_dir,
            preview=args.preview, preview_at=args.preview_at,
-           style=args.style, layout=args.layout)
+           style=args.style, layout=args.layout, figures=args.figures)
 
 
 if __name__ == "__main__":

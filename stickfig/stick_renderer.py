@@ -26,6 +26,7 @@ from scenery import paint_base, paint_dynamic
 from style import PALETTES
 
 POSE_NAMES = ["idle", "talk", "point", "wave", "think", "celebrate", "shrug", "sad"]
+SPRITE_HEIGHT = 0.52  # cut-out figure height as a fraction of the frame height
 
 
 # ---------------------------------------------------------------- helpers
@@ -224,6 +225,7 @@ class StickRenderer:
         self.font_caption = _font(int(width * 0.046))
         self.font_bubble = _font(int(width * 0.044))
         self._cache = {}
+        self._sprite_cache = {}
         self.plain_base = self._make_plain_base()
 
     def _make_plain_base(self):
@@ -345,6 +347,37 @@ class StickRenderer:
             draw.line([(hx - 0.2 * head_r, my), (hx + 0.2 * head_r, my)], fill=ink, width=3)
         return (hx, hy - head_r)
 
+    def _sprite(self, path, height):
+        key = (path, height)
+        if key not in self._sprite_cache:
+            im = Image.open(path).convert("RGBA")
+            w = round(im.width * height / im.height)
+            self._sprite_cache[key] = im.resize((w, height), Image.LANCZOS)
+        return self._sprite_cache[key]
+
+    def _draw_sprite(self, img, path, x, pose):
+        """Cut-out character standing on the ground line. Poses move the whole body:
+        bob for bounce and breath, lean for sadness, tilt for thinking."""
+        spr = self._sprite(path, int(self.h * SPRITE_HEIGHT))
+        tilt = pose.lean * 0.5
+        if abs(tilt) > 0.3:
+            spr = spr.rotate(-tilt, resample=Image.BICUBIC, expand=True)
+        bob_px = pose.bob * self.unit * 5
+        bottom = self.ground_y + bob_px
+        # soft shadow under the feet
+        sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).ellipse(
+            [x - spr.width * 0.32, bottom - self.unit * 0.25,
+             x + spr.width * 0.32, bottom + self.unit * 0.25],
+            fill=(20, 14, 8, 70))
+        base = img.convert("RGBA")
+        base.alpha_composite(sh)
+        img.paste(base.convert("RGB"), (0, 0))
+        left = int(round(x - spr.width / 2))
+        top = int(round(bottom - spr.height))
+        img.paste(spr.convert("RGB"), (left, top), mask=spr.split()[3])
+        return (x, top + spr.height * 0.06)
+
     def _draw_characters(self, img, scene, t, frame_idx, pal):
         draw = ImageDraw.Draw(img)
         blink = 1.0 if (t % 3.4) < 0.12 else 0.0
@@ -352,6 +385,10 @@ class StickRenderer:
         for i, ch in enumerate(scene.get("characters", [])):
             pose = pose_at(ch.get("pose", "idle"), t)
             x = self.w * float(ch.get("x", 0.5))
+            if ch.get("sprite"):
+                head_top = self._draw_sprite(img, ch["sprite"], x, pose)
+                draw = ImageDraw.Draw(img)
+                continue
             head_top = self._draw_figure(draw, x, pose, blink, frame_idx,
                                          seed=self.seed + 101 * (i + 1), pal=pal,
                                          robe=int(ch.get("robe", 0)))
