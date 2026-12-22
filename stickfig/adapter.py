@@ -78,9 +78,10 @@ def pick_banner(graphic):
     return content[:70] or None
 
 
-def build_plan(story, style="auto", layout="comic", figures="sprite"):
+def build_plan(story, style="auto", layout="comic", figures="sprite", cast=None):
     """style: auto | bible | modern | plain. layout: comic | fullbleed.
     figures: sprite (cut-out characters from cast/) | stick (drawn stick figures).
+    cast: optional list of sprite paths (see cast.resolve); scenes take them in turn.
 
     With style="auto" each scene's beat picks its style (modern beats get the
     vector look, everything else the Bible-era look). The setting (background)
@@ -95,7 +96,7 @@ def build_plan(story, style="auto", layout="comic", figures="sprite"):
         raise ValueError(f"layout must be one of {LAYOUT_CHOICES}, got {layout!r}")
 
     scenes = []
-    for sc in scenes_in:
+    for idx, sc in enumerate(scenes_in):
         voice = str(sc.get("voice") or sc.get("beat") or "").strip()
         visual = str(sc.get("visual") or "").strip()
         explicit = str(sc.get("pose", "")).strip().lower()
@@ -106,7 +107,7 @@ def build_plan(story, style="auto", layout="comic", figures="sprite"):
             raise ValueError(f"figures must be sprite or stick, got {figures!r}")
         character = {"pose": pose, "x": 0.5, "robe": 0}
         if figures == "sprite":
-            character["sprite"] = sprite_for(scene_style)
+            character["sprite"] = sprite_for(scene_style, idx, cast)
         scenes.append({
             "n": sc.get("n"),
             "duration": _seconds(sc.get("seconds")),

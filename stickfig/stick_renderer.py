@@ -356,27 +356,28 @@ class StickRenderer:
         return self._sprite_cache[key]
 
     def _draw_sprite(self, img, path, x, pose):
-        """Cut-out character standing on the ground line. Poses move the whole body:
-        bob for bounce and breath, lean for sadness, tilt for thinking."""
+        """Cut-out character standing on the ground line.
+
+        Only the body moves (bob for bounce and breath, sway for sadness); the
+        shadow stays on the ground, so the figure never seems to float.
+        """
         spr = self._sprite(path, int(self.h * SPRITE_HEIGHT))
-        tilt = pose.lean * 0.5
-        if abs(tilt) > 0.3:
-            spr = spr.rotate(-tilt, resample=Image.BICUBIC, expand=True)
         bob_px = pose.bob * self.unit * 5
-        bottom = self.ground_y + bob_px
-        # soft shadow under the feet
+        feet = self.ground_y + self.h * 0.012       # soles sit just on the ground line
+        sway = pose.lean * 0.6                      # px, small horizontal drift
+        # shadow: fixed on the ground, does not bob
         sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
         ImageDraw.Draw(sh).ellipse(
-            [x - spr.width * 0.32, bottom - self.unit * 0.25,
-             x + spr.width * 0.32, bottom + self.unit * 0.25],
-            fill=(20, 14, 8, 70))
+            [x - spr.width * 0.36 + sway, feet - self.unit * 0.18,
+             x + spr.width * 0.36 + sway, feet + self.unit * 0.18],
+            fill=(20, 14, 8, 110))
         base = img.convert("RGBA")
         base.alpha_composite(sh)
         img.paste(base.convert("RGB"), (0, 0))
-        left = int(round(x - spr.width / 2))
-        top = int(round(bottom - spr.height))
+        left = int(round(x - spr.width / 2 + sway))
+        top = int(round(feet + bob_px - spr.height))
         img.paste(spr.convert("RGB"), (left, top), mask=spr.split()[3])
-        return (x, top + spr.height * 0.06)
+        return (x + sway, top + spr.height * 0.06)
 
     def _draw_characters(self, img, scene, t, frame_idx, pal):
         draw = ImageDraw.Draw(img)
