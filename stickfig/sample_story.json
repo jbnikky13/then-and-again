@@ -1,0 +1,49 @@
+{
+  "_note": "MOCK story JSON shaped after the documented story-stage fields. Replace with real then-and-again output.",
+  "title": "Test episode",
+  "hook": "Nobody reads the ancient warning anymore.",
+  "closing_question": "Which warning are you ignoring?",
+  "scenes": [
+    {
+      "n": 1,
+      "beat": "hook",
+      "seconds": 3,
+      "voice": "Nobody reads the ancient warning anymore.",
+      "visual": "A lone figure in a dim room.",
+      "graphic": {
+        "type": "text_animation",
+        "content": "The warning nobody reads"
+      },
+      "camera": "slow push in",
+      "sound": "low hum"
+    },
+    {
+      "n": 2,
+      "beat": "biblical problem",
+      "seconds": 4,
+      "voice": "The people kept building walls while the water rose.",
+      "visual": "Crowd, walls, rising water.",
+      "graphic": {
+        "type": "none",
+        "content": ""
+      },
+      "camera": "pan left",
+      "sound": "wind",
+      "pose": "sad"
+    },
+    {
+      "n": 3,
+      "beat": "modern solution",
+      "seconds": 4,
+      "voice": "Finally, a simple rule solved the problem. Here is the evidence.",
+      "visual": "Chart rising.",
+      "graphic": {
+        "type": "stat_card",
+        "content": "3 out of 4 teams cut losses in six months"
+      },
+      "camera": "slow pull out",
+      "sound": "swell",
+      "pose": "celebrate"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+name: Stickfig render
+
+# Run manually from the Actions tab. Renders one story JSON to a stick-figure mp4
+# with voice-over and attaches it to the run as a downloadable artifact.
+#
+# Needs a repository secret named ELEVENLABS_API_KEY (only for tts=elevenlabs).
+
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: Path to the story JSON, relative to the repo root
+        required: true
+        default: stickfig/sample_story.json
+        type: string
+      tts:
+        description: Voice-over provider
+        required: true
+        default: elevenlabs
+        type: choice
+        options:
+          - elevenlabs
+          - edge
+          - none
+      voice_id:
+        description: ElevenLabs voice id (only for tts=elevenlabs)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STORY: ${{ inputs.story }}
+      TTS: ${{ inputs.tts }}
+      VOICE_ID: ${{ inputs.voice_id }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg and Python packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          pip install -r stickfig/requirements.txt
+
+      - name: Render episode
+        working-directory: stickfig
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          mkdir -p out
+          python3 render_episode.py "$GITHUB_WORKSPACE/$STORY" \
+            -o out/episode.mp4 \
+            --tts "$TTS" \
+            --voice-id "$VOICE_ID" \
+            --work-dir out/work
+
+      - name: Upload video
+        uses: actions/upload-artifact@v4
+        with:
+          name: stickfig-episode
+          path: stickfig/out/episode.mp4
+          if-no-files-found: error

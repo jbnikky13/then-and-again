@@ -1,0 +1,7 @@
+out/
+test_voice/
+*_work/
+__pycache__/
+*.pyc
+.env
+.env.*
